@@ -11,7 +11,7 @@ ApplicationWindow {
     height: 860
     minimumWidth: 900
     minimumHeight: 600
-    title: "Tree Visualizer"
+    title: "Визуализатор деревьев"
     property bool darkTheme: false
     property color ink: darkTheme ? "#f3f5f8" : "#28344a"
     property color muted: darkTheme ? "#a7b0bf" : "#8290a6"
@@ -734,13 +734,13 @@ ApplicationWindow {
         ColumnLayout { anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 28; anchors.topMargin: 8; anchors.bottomMargin: 8; spacing: 8
             RowLayout { Layout.fillWidth: true; spacing: 16
                 ColumnLayout { Layout.minimumWidth: 220; Layout.preferredWidth: 270; spacing: 1
-                    Label { text: "Tree Visualizer"; color: ink; font.pixelSize: 23; font.weight: Font.DemiBold }
-                    Label { text: "операции над деревьями прямо на холсте"; color: muted; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                    Label { text: "Визуализатор деревьев"; color: ink; font.pixelSize: 23; font.weight: Font.DemiBold }
+                    Label { text: "операции над деревьями"; color: muted; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                 }
                 RowLayout { visible: detailTreeId === 0; Layout.preferredWidth: newType.currentText === "B-tree" ? 370 : 300; Layout.minimumWidth: newType.currentText === "B-tree" ? 370 : 300; spacing: 8
                     ComboBox { id: newType; model: ["AVL", "RB", "Treap", "B-tree", "Splay"]; width: 118 }
                     SpinBox { id: degree; from: 2; to: 5; value: 2; visible: newType.currentText === "B-tree"; width: 68 }
-                    Label { visible: newType.currentText === "B-tree"; text: "t — минимальная степень"; color: muted; font.pixelSize: 11 }
+                    Label { visible: newType.currentText === "B-tree"; text: "t - минимальная степень"; color: muted; font.pixelSize: 11 }
                     Button { onClicked: ctl.createTree(newType.currentText, degree.value); Layout.preferredWidth: 136; Layout.preferredHeight: 38
                         background: Rectangle { radius: 11; color: blue; border.color: darkTheme ? "#b9cbf5" : "#5f7fc5"; border.width: 1 }
                         contentItem: Row { spacing: 7; anchors.centerIn: parent
@@ -751,7 +751,7 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
                 Label { visible: detailTreeId > 0; text: "Дерево #" + detailTreeId; color: ink; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: 180 }
-                Label { visible: detailTreeId > 0 && activeTreeType() === "RB"; text: "КЧД · ручной режим"; color: darkTheme ? "#e9a46a" : "#a8622d"; font.weight: Font.DemiBold }
+                Label { visible: detailTreeId > 0 && activeTreeType() === "RB"; text: "Красно-чёрное дерево"; color: darkTheme ? "#e9a46a" : "#a8622d"; font.weight: Font.DemiBold }
                 Button { visible: detailTreeId > 0; text: "‹ Каталог"; onClicked: { detailTreeId = 0; ctl.pause() } }
                 Button { visible: detailTreeId === 0; text: "Вписать"; onClicked: fitCatalog() }
                 Button { text: darkTheme ? "☀" : "☾"; onClicked: darkTheme = !darkTheme; Layout.preferredWidth: 48 }
