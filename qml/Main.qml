@@ -1,8 +1,8 @@
-import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import QtQuick.Window
-import TreeVisual
+import QtQuick 2.15
+import QtQuick.Controls 2.15
+import QtQuick.Layouts 1.15
+import QtQuick.Window 2.15
+import TreeVisual 1.0
 
 ApplicationWindow {
     id: app
@@ -447,7 +447,29 @@ ApplicationWindow {
             if (treeIsRendered(ctl.nodes[i].treeId)) ++count
         return count
     }
-    function splitBoundaryX() { var other = splitOtherTreeId(); return other > 0 ? 600 + (originX(detailTreeId) + originX(other)) / 2 - viewOriginX() : 700 }
+    function splitNodeHalfWidth(node) {
+        if (node.nodeType === "B-tree")
+            return pageNodeWidth(("" + node.key).split(" | ")) / 2
+        return Math.max(46, ("" + node.key).length * 8 + 24) / 2
+    }
+    function splitBoundaryX() {
+        var other = splitOtherTreeId()
+        if (other <= 0)
+            return 700
+        var leftMax = -1e9
+        var rightMin = 1e9
+        for (var i = 0; i < ctl.nodes.length; ++i) {
+            var node = ctl.nodes[i]
+            var halfWidth = splitNodeHalfWidth(node)
+            if (node.treeId === detailTreeId)
+                leftMax = Math.max(leftMax, node.x + halfWidth)
+            else if (node.treeId === other)
+                rightMin = Math.min(rightMin, node.x - halfWidth)
+        }
+        if (leftMax > -1e9 && rightMin < 1e9 && rightMin > leftMax)
+            return 600 + (leftMax + rightMin) / 2 - viewOriginX()
+        return 600 + (originX(detailTreeId) + originX(other)) / 2 - viewOriginX()
+    }
     function treeScale() { return Math.min(4, Math.max(0.01, zoomFactor)) }
     function basePivotX() { return canvasPadding + 600 }
     function basePivotY() { return canvasPadding + 160 }
