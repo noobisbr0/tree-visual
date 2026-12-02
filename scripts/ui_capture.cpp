@@ -2,6 +2,7 @@
 #include <QEventLoop>
 #include <QGuiApplication>
 #include <QHash>
+#include <QLibraryInfo>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QSet>
@@ -17,6 +18,10 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     qmlRegisterType<TreeController>("TreeVisual", 1, 0, "TreeController");
     QQmlApplicationEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::Qml2ImportsPath));
+#ifdef TREE_QML_IMPORT_PATH
+    engine.addImportPath(QStringLiteral(TREE_QML_IMPORT_PATH));
+#endif
     bool qmlWarnings = false;
     QObject::connect(&engine, &QQmlApplicationEngine::warnings,
                      [&qmlWarnings](const QList<QQmlError>& errors) {

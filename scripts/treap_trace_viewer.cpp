@@ -88,7 +88,7 @@ void dumpOperation(TreeController& controller, const QString& directory) {
     QTextStream(stdout) << directory << "\nframes=" << index << "\n";
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);

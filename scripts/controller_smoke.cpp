@@ -55,7 +55,7 @@ void require(bool condition, const QString& message) {
     }
     QTextStream(stdout) << "PASS: " << message << '\n';
 }
-}  // namespace
+}
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
