@@ -186,6 +186,8 @@ class TreeController : public QObject {
     static void rebuildRb(TreeState& tree);
     static int insertExistingNode(TreeState& tree, NodeState node);
     int insertNode(TreeState& tree, const QString& key);
+    int insertAvlBalanced(TreeState& tree, const QString& key);
+    static void restoreTreapHeap(TreeState& tree, int nodeId);
     static bool removeNode(TreeState& tree, int nodeId);
     static int mergeRoots(TreeState& tree, int left, int right);
     static std::pair<int, int> splitRoot(TreeState& tree, int root, const QString& key);
