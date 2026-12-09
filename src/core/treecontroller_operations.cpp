@@ -7,6 +7,37 @@
 #include <functional>
 #include <limits>
 
+namespace {
+// Return the absolute difference between two normalized, arbitrary-length integers.
+QString keyDistance(const QString& a, const QString& b) {
+    const bool negativeA = a.startsWith('-');
+    const bool negativeB = b.startsWith('-');
+    QString left = negativeA ? a.mid(1) : a;
+    QString right = negativeB ? b.mid(1) : b;
+    if (left.size() < right.size() || (left.size() == right.size() && left < right)) {
+        std::swap(left, right);
+    }
+    right = right.rightJustified(left.size(), QLatin1Char('0'));
+    QString result;
+    int carry = 0;
+    const bool add = negativeA != negativeB;
+    for (int i = left.size() - 1; i >= 0; --i) {
+        int digit = left[i].digitValue() + (add ? right[i].digitValue() : -right[i].digitValue()) + carry;
+        if (add) {
+            carry = digit / 10;
+            digit %= 10;
+        } else {
+            carry = digit < 0 ? -1 : 0;
+            if (digit < 0) digit += 10;
+        }
+        result.prepend(QChar(QLatin1Char('0').unicode() + digit));
+    }
+    if (carry > 0) result.prepend(QLatin1Char('1'));
+    while (result.size() > 1 && result.startsWith(QLatin1Char('0'))) result.remove(0, 1);
+    return result;
+}
+}
+
 void TreeController::add(int id, const QString& rawKey) {
     const QString key = normalizeKey(rawKey);
     TreeState* target = treeForId(id);
@@ -82,6 +113,10 @@ void TreeController::remove(int id, const QString& rawKey) {
         setMessage(QStringLiteral("Дерево не выбрано"));
         return;
     }
+    if (key.isEmpty()) {
+        setMessage(QStringLiteral("Введите целое число"));
+        return;
+    }
     if (target->type == "B-tree") {
         if (keysOf(*target).contains(key)) {
             editPageKey(id, key, false);
@@ -98,7 +133,34 @@ void TreeController::remove(int id, const QString& rawKey) {
         }
     }
     if (foundId < 0) {
-        setMessage(QStringLiteral("Ключ не найден"));
+        if (target->type != QStringLiteral("Splay") || target->root < 0) {
+            setMessage(QStringLiteral("Ключ не найден"));
+            return;
+        }
+        int closestId = -1;
+        QString closestDistance;
+        int current = target->root;
+        while (current >= 0 && target->nodes.contains(current)) {
+            const NodeState& node = target->nodes.value(current);
+            const QString distance = keyDistance(node.key, key);
+            if (closestId < 0 || compareKeys(distance, closestDistance) < 0 ||
+                (compareKeys(distance, closestDistance) == 0 &&
+                 compareKeys(node.key, target->nodes.value(closestId).key) < 0)) {
+                closestId = current;
+                closestDistance = distance;
+            }
+            current = compareKeys(key, node.key) < 0 ? node.left : node.right;
+        }
+        settleCurrentAnimation();
+        QVector<TreeState> working = m_treeStates;
+        QVector<QVariantMap> frames{stableSnapshot(working, QStringLiteral("splay"))};
+        appendSearchFrames(frames, working, id, key, QStringLiteral("splay"));
+        appendSplayFrames(frames, working, id, closestId, QStringLiteral("splay"));
+        appendFinalFrame(frames, working, QStringLiteral("splay"));
+        m_treeStates = working;
+        refreshTreesVariant();
+        emit treesChanged();
+        beginAnimation(frames, QStringLiteral("Ключ не найден · Splay ближайшей вершины"), 1000);
         return;
     }
 

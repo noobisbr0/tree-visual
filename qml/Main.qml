@@ -13,6 +13,7 @@ ApplicationWindow {
     minimumHeight: 600
     title: "Визуализатор деревьев"
     property bool darkTheme: false
+    onDarkThemeChanged: { if (minimapCanvas) minimapCanvas.requestPaint() }
     property color ink: darkTheme ? "#f3f5f8" : "#28344a"
     property color muted: darkTheme ? "#a7b0bf" : "#8290a6"
     property color paper: darkTheme ? "#171a20" : "#f7f8fc"
@@ -60,6 +61,8 @@ ApplicationWindow {
     property int treapAutoFitSecondary: 0
     property bool removeAnimationCameraLocked: false
     property bool animationCameraHold: false
+    property bool animationFinalFitDone: false
+    property int autoFitGeneration: 0
     onDetailTreeIdChanged: {
         pendingZoomCamera = false
         zoomCameraTimer.stop()
@@ -81,6 +84,8 @@ ApplicationWindow {
         visualNodes.clear()
         visualEdges.clear()
         visualGeneration += 1
+        pendingNodeReveals = ({})
+        nodeRevealScheduled = false
         nodeSourceIds = ({})
         edgeSourceIds = ({})
         Qt.callLater(function() {
@@ -92,7 +97,19 @@ ApplicationWindow {
     Connections {
         target: ctl
         function onFrameChanged() {
-            if (detailTreeId <= 0 || ctl.stepCount < 2)
+            if (ctl.stepCount < 2)
+                return
+            if (ctl.step < ctl.stepCount - 1) {
+                animationFinalFitDone = false
+            } else if (!animationFinalFitDone) {
+                animationFinalFitDone = true
+                var fitGeneration = autoFitGeneration
+                Qt.callLater(function() {
+                    if (fitGeneration === autoFitGeneration && ctl.step === ctl.stepCount - 1)
+                        fitCanvas()
+                })
+            }
+            if (detailTreeId <= 0)
                 return
             if (ctl.operation !== "" && ctl.operation !== "complete")
                 animationCameraHold = true
@@ -137,6 +154,8 @@ ApplicationWindow {
                             treapAutoFitFinalDone = true
                             fitCanvas()
                             visualGeneration += 1
+                            pendingNodeReveals = ({})
+                            nodeRevealScheduled = false
                             visualNodes.clear()
                             visualEdges.clear()
                             nodeSourceIds = ({})
@@ -163,6 +182,8 @@ ApplicationWindow {
     property var treeSourceIds: ({})
     property var nodeSourceIds: ({})
     property var edgeSourceIds: ({})
+    property var pendingNodeReveals: ({})
+    property bool nodeRevealScheduled: false
 
     function syncVisualTrees() {
         var source = ctl.trees
@@ -254,17 +275,23 @@ ApplicationWindow {
     }
 
     function revealNode(nodeId, targetOpacity, targetScale) {
+        pendingNodeReveals["" + nodeId] = { opacity: targetOpacity, scale: targetScale }
+        if (nodeRevealScheduled)
+            return
+        nodeRevealScheduled = true
         var generation = visualGeneration
         Qt.callLater(function() {
             if (generation !== visualGeneration)
                 return
+            var reveals = pendingNodeReveals
+            pendingNodeReveals = ({})
+            nodeRevealScheduled = false
             for (var i = 0; i < visualNodes.count; ++i) {
-                if ("" + visualNodes.get(i).nodeId === "" + nodeId) {
-                    if (nodeSourceIds["" + nodeId]) {
-                        visualNodes.setProperty(i, "nodeOpacity", targetOpacity)
-                        visualNodes.setProperty(i, "nodeScale", targetScale)
-                    }
-                    return
+                var id = "" + visualNodes.get(i).nodeId
+                var target = reveals[id]
+                if (target !== undefined && nodeSourceIds[id]) {
+                    visualNodes.setProperty(i, "nodeOpacity", target.opacity)
+                    visualNodes.setProperty(i, "nodeScale", target.scale)
                 }
             }
         })
@@ -476,13 +503,18 @@ ApplicationWindow {
     function updateSceneShift() {
         var minimumX = 1e9
         var minimumY = 1e9
-        for (var i = 0; i < ctl.nodes.length; ++i) {
-            var node = ctl.nodes[i]
+        var origin = viewOriginX()
+        var scale = treeScale()
+        var pivotX = basePivotX()
+        var pivotY = basePivotY()
+        var nodes = ctl.nodes
+        for (var i = 0; i < nodes.length; ++i) {
+            var node = nodes[i]
             if (!treeIsRendered(node.treeId)) continue
-            var rawX = node.x - viewOriginX() + 600 + canvasPadding
+            var rawX = node.x - origin + 600 + canvasPadding
             var rawY = node.y + canvasPadding
-            minimumX = Math.min(minimumX, basePivotX() + (rawX - basePivotX()) * treeScale())
-            minimumY = Math.min(minimumY, basePivotY() + (rawY - basePivotY()) * treeScale())
+            minimumX = Math.min(minimumX, pivotX + (rawX - pivotX) * scale)
+            minimumY = Math.min(minimumY, pivotY + (rawY - pivotY) * scale)
         }
         sceneShiftX = minimumX === 1e9 ? canvasPadding : Math.max(canvasPadding, canvasPadding - minimumX)
         sceneShiftY = minimumY === 1e9 ? canvasPadding : Math.max(canvasPadding, canvasPadding - minimumY)
@@ -490,6 +522,8 @@ ApplicationWindow {
     function zoomAt(factor, anchorX, anchorY) {
         if (detailTreeId === 0)
             return
+        autoFitGeneration += 1
+        fitTimer.stop()
         fitInProgress = false
         fitGeometryTimer.stop()
         fitCenterTimer.stop()
@@ -511,8 +545,6 @@ ApplicationWindow {
         var ratio = newScale / oldScale
         var newPivotX = sceneShiftX + basePivotX()
         var newPivotY = sceneShiftY + basePivotY()
-        if (minimapCanvas)
-            minimapCanvas.requestPaint()
         pendingZoomContentX = newPivotX + (contentAnchorX - oldPivotX) * ratio - anchorX
         pendingZoomContentY = newPivotY + (contentAnchorY - oldPivotY) * ratio - anchorY
         pendingZoomCamera = true
@@ -567,8 +599,9 @@ ApplicationWindow {
         var rawMinimum = 1e9
         var rawMaximum = -1e9
         var origin = viewOriginX()
-        for (var i = 0; i < ctl.nodes.length; ++i) {
-            var node = ctl.nodes[i]
+        var nodes = ctl.nodes
+        for (var i = 0; i < nodes.length; ++i) {
+            var node = nodes[i]
             if (!treeIsRendered(node.treeId)) continue
             var raw = node.x - origin + 600 + canvasPadding
             rawMinimum = Math.min(rawMinimum, raw)
@@ -588,8 +621,9 @@ ApplicationWindow {
         var maximum = Math.max(5200 * treeScale(), canvasPadding + 900)
         var rawMinimum = 1e9
         var rawMaximum = -1e9
-        for (var i = 0; i < ctl.nodes.length; ++i) {
-            var node = ctl.nodes[i]
+        var nodes = ctl.nodes
+        for (var i = 0; i < nodes.length; ++i) {
+            var node = nodes[i]
             if (!treeIsRendered(node.treeId)) continue
             var raw = node.y + canvasPadding
             rawMinimum = Math.min(rawMinimum, raw)
@@ -607,8 +641,9 @@ ApplicationWindow {
     function minimapBounds() {
         var bounds = { minX: 1e9, maxX: -1e9, minY: 1e9, maxY: -1e9 }
         var origin = viewOriginX()
-        for (var i = 0; i < ctl.nodes.length; ++i) {
-            var node = ctl.nodes[i]
+        var nodes = ctl.nodes
+        for (var i = 0; i < nodes.length; ++i) {
+            var node = nodes[i]
             if (!treeIsRendered(node.treeId)) continue
             var rawX = node.x - origin + 600 + canvasPadding
             var rawY = node.y + canvasPadding
@@ -679,8 +714,9 @@ ApplicationWindow {
         var rawMinY = 1e9
         var rawMaxY = -1e9
         var origin = viewOriginX()
-        for (var i = 0; i < ctl.nodes.length; ++i) {
-            var node = ctl.nodes[i]
+        var nodes = ctl.nodes
+        for (var i = 0; i < nodes.length; ++i) {
+            var node = nodes[i]
             if (!treeIsRendered(node.treeId)) continue
             var rawX = node.x - origin + 600 + canvasPadding
             var rawY = node.y + canvasPadding
@@ -706,8 +742,6 @@ ApplicationWindow {
             cameraStableTimer.restart()
             zoomFactor = fitScale
             updateSceneShift()
-            if (minimapCanvas)
-                minimapCanvas.requestPaint()
             if (edgeCanvas)
                 edgeCanvas.requestPaint()
             fitTimer.restart()
@@ -890,14 +924,8 @@ ApplicationWindow {
                 if (pendingZoomCamera) zoomCameraTimer.restart()
                 if (fitInProgress) fitCenterTimer.restart()
             }
-            onContentXChanged: {
-                if (edgeCanvas) edgeCanvas.requestPaint()
-                if (minimapCanvas) minimapCanvas.requestPaint()
-            }
-            onContentYChanged: {
-                if (edgeCanvas) edgeCanvas.requestPaint()
-                if (minimapCanvas) minimapCanvas.requestPaint()
-            }
+            onContentXChanged: { if (edgeCanvas.visible) edgeCanvas.requestPaint() }
+            onContentYChanged: { if (edgeCanvas.visible) edgeCanvas.requestPaint() }
             WheelHandler {
                 id: zoomWheel
                 enabled: detailTreeId > 0 && !fitInProgress
@@ -990,12 +1018,22 @@ ApplicationWindow {
                 Rectangle { visible: (ctl.operation === "split" || ctl.operation === "complete") && ctl.splitPivot !== "" && splitHasTwoTrees(); x: displayX(splitBoundaryX() + canvasPadding); y: displayY(78 + canvasPadding); z: 7; width: 2 * treeScale(); height: 420 * treeScale(); color: "#e6a23c"; opacity: 0.75
                     Behavior on x { NumberAnimation { duration: geometryAnimationDuration(); easing.type: Easing.InOutCubic } }
                 }
+                Item {
+                id: treeScene
+                width: canvas.contentWidth
+                height: canvas.contentHeight
+                // Move and zoom the entire scene with one scene-graph transform.
+                x: sceneShiftX + basePivotX() * (1 - treeScale())
+                y: sceneShiftY + basePivotY() * (1 - treeScale())
+                scale: treeScale()
+                transformOrigin: Item.TopLeft
+                property real edgeWorldHeight: Math.max(1.8, 2.4 * treeScale()) / treeScale()
                 Repeater { model: visualEdges; delegate: Rectangle {
                     visible: treeIsRendered(treeId)
                     antialiasing: true
-                    x: displayX(edgeX1 - viewOriginX() + 600 + canvasPadding); y: displayY(edgeY1 + canvasPadding); z: 1; height: Math.max(1.8, 2.4 * treeScale())
-                    width: Math.max(0, Math.sqrt(Math.pow(displayX(edgeX2 - viewOriginX() + 600 + canvasPadding) - displayX(edgeX1 - viewOriginX() + 600 + canvasPadding), 2) + Math.pow(displayY(edgeY2 + canvasPadding) - displayY(edgeY1 + canvasPadding), 2)))
-                    rotation: Math.atan2(displayY(edgeY2 + canvasPadding) - displayY(edgeY1 + canvasPadding), displayX(edgeX2 - viewOriginX() + 600 + canvasPadding) - displayX(edgeX1 - viewOriginX() + 600 + canvasPadding)) * 180 / Math.PI
+                    x: edgeX1 - viewOriginX() + 600 + canvasPadding; y: edgeY1 + canvasPadding; z: 1; height: treeScene.edgeWorldHeight
+                    width: Math.sqrt(Math.pow(edgeX2 - edgeX1, 2) + Math.pow(edgeY2 - edgeY1, 2))
+                    rotation: Math.atan2(edgeY2 - edgeY1, edgeX2 - edgeX1) * 180 / Math.PI
                     transformOrigin: Item.Left; color: ctl.operation === "split" ? "#d99024" : ctl.operation === "merge" ? "#7d8fe8" : edgeStatus === "removing" ? "#d66b6b" : "#5d7190"; opacity: edgeOpacity
                     Behavior on x { NumberAnimation { duration: geometryAnimationDuration(); easing.type: Easing.InOutCubic } }
                     Behavior on y { NumberAnimation { duration: geometryAnimationDuration(); easing.type: Easing.InOutCubic } }
@@ -1007,9 +1045,9 @@ ApplicationWindow {
                     property var pageKeys: nodeType === "B-tree" ? ("" + key).split(" | ") : []
                     visible: treeIsRendered(treeId)
                     antialiasing: true
-                    x: displayX(nodeX - viewOriginX() + 600 + canvasPadding) - width / 2; y: displayY(nodeY + canvasPadding + 18) - height / 2; width: nodeType === "B-tree" ? pageNodeWidth(pageKeys) : Math.max(46, ("" + key).length * 8 + 24); height: nodeType === "B-tree" ? 48 : 36; radius: nodeType === "B-tree" ? 8 : 18; z: 3; color: nodeColor
+                    x: nodeX - viewOriginX() + 600 + canvasPadding - width / 2; y: nodeY + canvasPadding + 18 - height / 2; width: nodeType === "B-tree" ? pageNodeWidth(pageKeys) : Math.max(46, ("" + key).length * 8 + 24); height: nodeType === "B-tree" ? 48 : 36; radius: nodeType === "B-tree" ? 8 : 18; z: 3; color: nodeColor
                     opacity: nodeOpacity
-                    scale: nodeScale * treeScale()
+                    scale: nodeScale
                     border.color: nodeStatus === "searching" ? "#a62d2d" : nodeStatus === "moving" ? "#9d3f2d" : ctl.operation === "complete" ? "#72b48a" : "white"
                     border.width: nodeStatus === "searching" || nodeStatus === "moving" || ctl.operation === "complete" ? 3 : 2
                     Behavior on opacity { NumberAnimation { duration: fitInProgress ? 0 : 320; easing.type: Easing.InOutCubic } }
@@ -1037,6 +1075,7 @@ ApplicationWindow {
                     Text { visible: nodeType === "Treap" && priority > 0; anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.bottom; anchors.topMargin: 3; text: "p " + priority; color: muted; font.pixelSize: 10 }
                     MouseArea { anchors.fill: parent; enabled: nodeType !== "B-tree"; onClicked: { activeTreeId = treeId; activeKey = "" + key; activeNodeX = displayX(nodeX - viewOriginX() + 600 + canvasPadding); activeNodeY = displayY(nodeY + canvasPadding + 18); nodeMenu.open() } }
                 }}
+                }
             }
         }
         Rectangle {
@@ -1060,8 +1099,10 @@ ApplicationWindow {
                 anchors.margins: 8
                 anchors.topMargin: 24
                 antialiasing: true
+                clip: true
+                property var bounds: minimapBounds()
                 onPaint: {
-                    var bounds = minimapBounds()
+                    var bounds = minimapCanvas.bounds
                     var context = getContext("2d")
                     context.clearRect(0, 0, width, height)
                     if (!bounds)
@@ -1091,15 +1132,21 @@ ApplicationWindow {
                         context.arc(mapX(node.x - viewOriginX() + 600 + canvasPadding), mapY(node.y + canvasPadding), 2.2, 0, 2 * Math.PI)
                         context.fill()
                     }
-                    var visibleLeft = basePivotX() + (canvas.contentX - sceneShiftX - basePivotX()) / treeScale()
-                    var visibleRight = basePivotX() + (canvas.contentX + canvas.width - sceneShiftX - basePivotX()) / treeScale()
-                    var visibleTop = basePivotY() + (canvas.contentY - sceneShiftY - basePivotY()) / treeScale()
-                    var visibleBottom = basePivotY() + (canvas.contentY + canvas.height - sceneShiftY - basePivotY()) / treeScale()
-                    context.strokeStyle = "#e39b3d"
-                    context.lineWidth = 2
-                    context.strokeRect(mapX(visibleLeft), mapY(visibleTop),
-                        Math.max(3, mapX(visibleRight) - mapX(visibleLeft)),
-                        Math.max(3, mapY(visibleBottom) - mapY(visibleTop)))
+                }
+                Rectangle {
+                    property var bounds: minimapCanvas.bounds
+                    property real rangeX: bounds ? Math.max(1, bounds.maxX - bounds.minX) : 1
+                    property real rangeY: bounds ? Math.max(1, bounds.maxY - bounds.minY) : 1
+                    property real visibleLeft: basePivotX() + (canvas.contentX - sceneShiftX - basePivotX()) / treeScale()
+                    property real visibleTop: basePivotY() + (canvas.contentY - sceneShiftY - basePivotY()) / treeScale()
+                    visible: bounds !== null
+                    x: bounds ? (visibleLeft - bounds.minX) / rangeX * minimapCanvas.width : 0
+                    y: bounds ? (visibleTop - bounds.minY) / rangeY * minimapCanvas.height : 0
+                    width: Math.max(3, canvas.width / treeScale() / rangeX * minimapCanvas.width)
+                    height: Math.max(3, canvas.height / treeScale() / rangeY * minimapCanvas.height)
+                    color: "transparent"
+                    border.color: "#e39b3d"
+                    border.width: 2
                 }
                 MouseArea {
                     anchors.fill: parent
