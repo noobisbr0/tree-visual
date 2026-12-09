@@ -59,6 +59,35 @@ void require(bool condition, const QString& message) {
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
+    {
+        TreeController splay;
+        splay.createTree("Splay");
+        const int id = splay.trees().last().toMap().value("id").toInt();
+        for (const char* key : {"100", "0", "90", "200", "-999999999999999999999999999999"}) {
+            splay.add(id, key);
+            splay.finish();
+        }
+        const auto checkMissing = [&](const QString& missing, const QString& expected) {
+            const QVariantList keys = treeById(splay, id).value("keys").toList();
+            splay.remove(id, missing);
+            splay.finish();
+            QSet<int> children;
+            for (const QVariant& edge : splay.edges()) {
+                children.insert(edge.toMap().value("childId").toInt());
+            }
+            QString root;
+            for (const QVariant& value : splay.nodes()) {
+                const QVariantMap node = value.toMap();
+                if (!children.contains(node.value("nodeId").toInt())) root = node.value("key").toString();
+            }
+            require(root == expected && treeById(splay, id).value("keys").toList() == keys,
+                    "Missing Splay delete promotes closest key and preserves keys");
+        };
+        checkMissing("80", "90");
+        checkMissing("95", "90");
+        checkMissing("-999999999999999999999999999998", "-999999999999999999999999999999");
+        checkMissing("999999999999999999999999999999", "200");
+    }
     TreeController controller;
     controller.createTree("RB");
     const int rb = controller.trees().last().toMap().value("id").toInt();

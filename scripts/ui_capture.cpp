@@ -162,7 +162,11 @@ int main(int argc, char** argv) {
             capture(QStringLiteral("avl-after-insert"));
             controller->insertRandom(avlId, 60, QStringLiteral("1000"), QStringLiteral("999999"));
             require(controller->stepCount() < 80, "batch random insertion frame count");
+            window->setProperty("zoomFactor", 4.0);
             controller->finish();
+            QCoreApplication::processEvents();
+            require(window->property("zoomFactor").toDouble() < 4.0,
+                    "batch insertion automatically fits after animation");
             require(
                 controller->trees().first().toMap().value(QStringLiteral("keys")).toList().size() ==
                     66,
@@ -171,7 +175,11 @@ int main(int argc, char** argv) {
             controller->insertRandom(avlId, 60, QStringLiteral("1000000"),
                                      QStringLiteral("1999999"));
             require(controller->stepCount() < 80, "second batch random insertion frame count");
+            window->setProperty("zoomFactor", 4.0);
             controller->finish();
+            QCoreApplication::processEvents();
+            require(window->property("zoomFactor").toDouble() < 4.0,
+                    "repeated batch insertion automatically fits after animation");
             require(
                 controller->trees().first().toMap().value(QStringLiteral("keys")).toList().size() ==
                     126,
